@@ -19,7 +19,7 @@ project:
 pinout:
   # Inputs
   ui[0]: "ECHO"
-  ui[1]: ""
+  ui[1]: "VIBRATO_ENABLE"
   ui[2]: ""
   ui[3]: ""
   ui[4]: ""
