@@ -12,10 +12,15 @@ module theremin (
     logic [6:0] echo_count;
     logic [4:0] tone;
 
-    logic [7:0] audio_count;
-    logic [7:0] half_period;
-    logic [7:0] vibrato_offset;
+    logic [7:0] pitch_base;
+    logic [3:0] pitch_step;
+    logic [4:0] pitch_offset;
+
+    logic signed [5:0] pitch_adjust;
+    logic signed [8:0] adjusted_period;
     logic [7:0] active_period;
+
+    logic [7:0] audio_count;
 
     logic vibrato_state;
 
@@ -25,66 +30,68 @@ module theremin (
     // 100 ms trigger interval, 20 us pulse
     assign trig_out = (timer < 14'd2);
 
-    // 32 selectable pitches: approximately 220-877 Hz
+    // ------------------------------------------------
+    // Compact 8-segment pitch generator
+    //
+    // 32 selectable pitches
+    // Approximately 220-862 Hz
+    // ------------------------------------------------
+
     always_comb begin
-        case (tone)
-            5'd0:  half_period = 8'd226;
-            5'd1:  half_period = 8'd216;
-            5'd2:  half_period = 8'd207;
-            5'd3:  half_period = 8'd198;
-            5'd4:  half_period = 8'd189;
-            5'd5:  half_period = 8'd181;
-            5'd6:  half_period = 8'd173;
-            5'd7:  half_period = 8'd165;
-            5'd8:  half_period = 8'd158;
-            5'd9:  half_period = 8'd151;
-            5'd10: half_period = 8'd144;
-            5'd11: half_period = 8'd138;
-            5'd12: half_period = 8'd132;
-            5'd13: half_period = 8'd126;
-            5'd14: half_period = 8'd121;
-            5'd15: half_period = 8'd115;
-            5'd16: half_period = 8'd110;
-            5'd17: half_period = 8'd105;
-            5'd18: half_period = 8'd101;
-            5'd19: half_period = 8'd96;
-            5'd20: half_period = 8'd92;
-            5'd21: half_period = 8'd88;
-            5'd22: half_period = 8'd84;
-            5'd23: half_period = 8'd80;
-            5'd24: half_period = 8'd77;
-            5'd25: half_period = 8'd73;
-            5'd26: half_period = 8'd70;
-            5'd27: half_period = 8'd67;
-            5'd28: half_period = 8'd64;
-            5'd29: half_period = 8'd61;
-            5'd30: half_period = 8'd59;
-            default: half_period = 8'd56;
+        case (tone[4:2])
+            3'd0: pitch_base = 8'd226;
+            3'd1: pitch_base = 8'd189;
+            3'd2: pitch_base = 8'd158;
+            3'd3: pitch_base = 8'd132;
+            3'd4: pitch_base = 8'd110;
+            3'd5: pitch_base = 8'd92;
+            3'd6: pitch_base = 8'd77;
+            default: pitch_base = 8'd63;
+        endcase
+
+        // Steps: 9, 8, 7, 6, 5, 4, 3, 2
+        pitch_step = 4'd9 - {1'b0, tone[4:2]};
+    end
+
+    // Select one of four pitches within each segment
+    always_comb begin
+        case (tone[1:0])
+            2'd0: pitch_offset = 5'd0;
+            2'd1: pitch_offset = {1'b0, pitch_step};
+            2'd2: pitch_offset = {pitch_step, 1'b0};
+            default:
+                pitch_offset = {1'b0, pitch_step}
+                             + {pitch_step, 1'b0};
         endcase
     end
 
     // ------------------------------------------------
-    // Optimized vibrato
+    // Vibrato
     //
-    // 0 offset  = vibrato disabled
-    // +3        = one vibrato direction
-    // -3 (FD)   = opposite vibrato direction
-    //
-    // The pitch adjustment uses only ONE adder.
+    // Reuses the existing 100 ms timer.
+    // Full cycle = 200 ms = 5 Hz.
     // ------------------------------------------------
 
     always_comb begin
         if (!vibrato_enable)
-            vibrato_offset = 8'd0;
+            pitch_adjust = $signed({1'b0, pitch_offset});
         else if (vibrato_state)
-            vibrato_offset = 8'hFD;  // -3
+            pitch_adjust = $signed({1'b0, pitch_offset})
+                         + 6'sd3;
         else
-            vibrato_offset = 8'd3;   // +3
+            pitch_adjust = $signed({1'b0, pitch_offset})
+                         - 6'sd3;
 
-        active_period = half_period + vibrato_offset;
+        adjusted_period =
+            $signed({1'b0, pitch_base}) - pitch_adjust;
+
+        active_period = adjusted_period[7:0];
     end
 
-    // Audio frequency generator
+    // ------------------------------------------------
+    // Audio generator
+    // ------------------------------------------------
+
     always_ff @(posedge clk or negedge rst_n) begin
         if (!rst_n) begin
             audio_count <= '0;
@@ -101,7 +108,10 @@ module theremin (
         end
     end
 
-    // Distance measurement, timer and vibrato timing
+    // ------------------------------------------------
+    // Distance measurement and trigger timing
+    // ------------------------------------------------
+
     always_ff @(posedge clk or negedge rst_n) begin
         if (!rst_n) begin
             timer         <= '0;
@@ -117,10 +127,11 @@ module theremin (
         end
         else begin
 
-            // 100 ms timer and 5 Hz vibrato cycle
+            // 100 ms timer
             if (timer == 14'd9999) begin
                 timer         <= '0;
                 vibrato_state <= ~vibrato_state;
+                measuring     <= 1'b0;
             end
             else begin
                 timer <= timer + 1'b1;
@@ -151,10 +162,6 @@ module theremin (
                 measuring <= 1'b0;
                 tone <= echo_count[6:2];
             end
-
-            // Measurement timeout
-            if (timer == 14'd9999)
-                measuring <= 1'b0;
 
         end
     end
