@@ -1,99 +1,94 @@
-
 module theremin (
-    input  wire clk,
-    input  wire rst_n,
-    input  wire echo_in,
-    output wire trig_out,
-    output reg  audio_out
+    input  logic clk,
+    input  logic rst_n,
+    input  logic echo_in,
+    output logic trig_out,
+    output logic audio_out
 );
 
-    // 1 MHz clock
-    // Trigger every 100 ms
-    reg [16:0] timer;
-    reg [15:0] echo_count;
-    reg [9:0] audio_count;
+    logic [13:0] timer;
+    logic [6:0] echo_count;
+    logic [2:0] tone;
 
-    reg echo_a, echo_b, echo_old;
-    reg measuring;
+    logic echo_meta, echo_sync, echo_prev;
+    logic measuring;
+    logic sound;
 
-    reg [9:0] pitch;
+    // 100 ms trigger interval, 20 us trigger pulse
+    assign trig_out = (timer < 14'd2);
 
-    assign trig_out = (timer < 10);
-
-    // Shared timer
-    always @(posedge clk or negedge rst_n) begin
-        if (!rst_n)
-            timer <= 0;
-        else if (timer == 99999)
-            timer <= 0;
-        else
-            timer <= timer + 1'b1;
+    // Six selectable PWM frequencies
+    always_comb begin
+        case (tone)
+            3'd0: sound = timer[3];
+            3'd1: sound = timer[4];
+            3'd2: sound = timer[5];
+            3'd3: sound = timer[6];
+            3'd4: sound = timer[7];
+            default: sound = timer[8];
+        endcase
     end
 
-    // Synchronize sensor input
-    always @(posedge clk or negedge rst_n) begin
-        if (!rst_n) begin
-            echo_a <= 0;
-            echo_b <= 0;
-            echo_old <= 0;
-        end else begin
-            echo_a <= echo_in;
-            echo_b <= echo_a;
-            echo_old <= echo_b;
-        end
-    end
+    // Audio plays during the second half of each cycle
+    assign audio_out = (timer >= 14'd5000) && sound;
 
-    // Measure echo and select pitch
-    always @(posedge clk or negedge rst_n) begin
+    always_ff @(posedge clk or negedge rst_n) begin
         if (!rst_n) begin
-            echo_count <= 0;
-            measuring <= 0;
-            pitch <= 0;
+            timer      <= '0;
+            echo_count <= '0;
+            tone       <= 3'd2;
+            echo_meta  <= 1'b0;
+            echo_sync  <= 1'b0;
+            echo_prev  <= 1'b0;
+            measuring  <= 1'b0;
         end else begin
 
-            if (timer == 0)
-                measuring <= 0;
+            // Trigger timer
+            if (timer == 14'd9999)
+                timer <= '0;
+            else
+                timer <= timer + 1'b1;
 
-            if (timer == 40000 && !measuring)
-                pitch <= 0;
+            // ECHO synchronizer
+            echo_meta <= echo_in;
+            echo_sync <= echo_meta;
+            echo_prev <= echo_sync;
 
-            if (!measuring && echo_b && !echo_old) begin
-                measuring <= 1;
-                echo_count <= 0;
+            // Start measurement
+            if (echo_sync && !echo_prev && !measuring) begin
+                measuring  <= 1'b1;
+                echo_count <= '0;
             end
 
-            else if (measuring && echo_b) begin
-                echo_count <= echo_count + 1'b1;
+            // Count ECHO every 16 clock cycles
+            else if (measuring && echo_sync &&
+                     timer[3:0] == 4'hf) begin
+                if (echo_count != 7'd127)
+                    echo_count <= echo_count + 1'b1;
             end
 
-            else if (measuring && !echo_b && echo_old) begin
-                measuring <= 0;
+            // Select pitch on ECHO falling edge
+            else if (measuring && !echo_sync && echo_prev) begin
+                measuring <= 1'b0;
 
-                if (echo_count < 16'd580)
-                    pitch <= 10'd956;
-                else if (echo_count < 16'd1740)
-                    pitch <= 10'd1136;
-                else if (echo_count < 16'd2900)
-                    pitch <= 10'd1433;
+                if (echo_count < 7'd4)
+                    tone <= 3'd0;
+                else if (echo_count < 7'd8)
+                    tone <= 3'd1;
+                else if (echo_count < 7'd12)
+                    tone <= 3'd2;
+                else if (echo_count < 7'd16)
+                    tone <= 3'd3;
+                else if (echo_count < 7'd24)
+                    tone <= 3'd4;
                 else
-                    pitch <= 10'd1908;
+                    tone <= 3'd5;
             end
-        end
-    end
 
-    // Audio oscillator
-    always @(posedge clk or negedge rst_n) begin
-        if (!rst_n) begin
-            audio_count <= 0;
-            audio_out <= 0;
-        end else if (pitch == 0) begin
-            audio_count <= 0;
-            audio_out <= 0;
-        end else if (audio_count >= pitch - 1'b1) begin
-            audio_count <= 0;
-            audio_out <= ~audio_out;
-        end else begin
-            audio_count <= audio_count + 1'b1;
+            // End measurement at timer rollover
+            if (timer == 14'd9999)
+                measuring <= 1'b0;
+
         end
     end
 
