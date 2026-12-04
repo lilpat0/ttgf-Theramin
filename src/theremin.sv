@@ -14,6 +14,7 @@ module theremin (
 
     logic [7:0] audio_count;
     logic [7:0] half_period;
+    logic [7:0] vibrato_offset;
     logic [7:0] active_period;
 
     logic vibrato_state;
@@ -21,13 +22,10 @@ module theremin (
     logic echo_meta, echo_sync, echo_prev;
     logic measuring;
 
-    // 100 ms trigger interval, 20 us trigger pulse
+    // 100 ms trigger interval, 20 us pulse
     assign trig_out = (timer < 14'd2);
 
-    // ------------------------------------------------
     // 32 selectable pitches: approximately 220-877 Hz
-    // ------------------------------------------------
-
     always_comb begin
         case (tone)
             5'd0:  half_period = 8'd226;
@@ -66,29 +64,27 @@ module theremin (
     end
 
     // ------------------------------------------------
-    // Simplified vibrato
+    // Optimized vibrato
     //
-    // Reuses the existing 100 ms timer.
-    // Vibrato direction changes every 100 ms.
-    // Full modulation cycle = 200 ms = 5 Hz.
+    // 0 offset  = vibrato disabled
+    // +3        = one vibrato direction
+    // -3 (FD)   = opposite vibrato direction
+    //
+    // The pitch adjustment uses only ONE adder.
     // ------------------------------------------------
 
     always_comb begin
-        if (!vibrato_enable) begin
-            active_period = half_period;
-        end
-        else if (vibrato_state) begin
-            active_period = half_period - 8'd3;
-        end
-        else begin
-            active_period = half_period + 8'd3;
-        end
+        if (!vibrato_enable)
+            vibrato_offset = 8'd0;
+        else if (vibrato_state)
+            vibrato_offset = 8'hFD;  // -3
+        else
+            vibrato_offset = 8'd3;   // +3
+
+        active_period = half_period + vibrato_offset;
     end
 
-    // ------------------------------------------------
-    // Audio generator
-    // ------------------------------------------------
-
+    // Audio frequency generator
     always_ff @(posedge clk or negedge rst_n) begin
         if (!rst_n) begin
             audio_count <= '0;
@@ -105,10 +101,7 @@ module theremin (
         end
     end
 
-    // ------------------------------------------------
-    // Distance measurement and pitch selection
-    // ------------------------------------------------
-
+    // Distance measurement, timer and vibrato timing
     always_ff @(posedge clk or negedge rst_n) begin
         if (!rst_n) begin
             timer         <= '0;
@@ -124,11 +117,10 @@ module theremin (
         end
         else begin
 
-            // Trigger timer and vibrato timing
+            // 100 ms timer and 5 Hz vibrato cycle
             if (timer == 14'd9999) begin
                 timer         <= '0;
                 vibrato_state <= ~vibrato_state;
-                measuring     <= 1'b0;
             end
             else begin
                 timer <= timer + 1'b1;
@@ -159,6 +151,10 @@ module theremin (
                 measuring <= 1'b0;
                 tone <= echo_count[6:2];
             end
+
+            // Measurement timeout
+            if (timer == 14'd9999)
+                measuring <= 1'b0;
 
         end
     end
