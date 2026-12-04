@@ -10,13 +10,14 @@ module theremin (
 
     logic [13:0] timer;
 
-    // 128-level distance measurement
+    // Distance measurement
     logic [6:0] echo_count;
     logic measuring;
+    logic echo_meta;
+    logic echo_sync;
 
     // Pitch conversion
-    logic [14:0] scaled_count;
-    logic [7:0] pitch_drop;
+    logic [6:0] pitch_drop;
     logic [7:0] half_period;
 
     // Audio and vibrato
@@ -25,20 +26,19 @@ module theremin (
     logic [7:0] active_period;
     logic vibrato_state;
 
-    // ECHO synchronization
-    logic echo_meta;
-    logic echo_sync;
-
-    // 100 ms trigger interval, 20 us pulse
+    // 100 ms trigger interval, 20 us trigger pulse
     assign trig_out = ~(|timer[13:1]);
 
-    // Convert distance measurement into pitch
+    // Shift-based pitch mapping:
+    // half_period = 50 - echo_count/4 - echo_count/32
+    // Nominal frequency range: approximately 980–2941 Hz
     always_comb begin
-        scaled_count = {8'b0, echo_count} * 15'd172;
-        pitch_drop   = scaled_count[14:7];
+        pitch_drop = {2'b00, echo_count[6:2]}
+                   + {4'b0000, echo_count[6:5]};
+
     end
 
-    // Vibrato: alternating +/- 3 timer counts
+    // Vibrato: +/- 3 timer counts, 5 Hz
     always_comb begin
         if (!vibrato_enable)
             vibrato_offset = 8'd0;
@@ -50,7 +50,7 @@ module theremin (
         active_period = half_period + vibrato_offset;
     end
 
-    // Audio generator
+    // Square-wave audio generator
     always_ff @(posedge clk or negedge rst_n) begin
         if (!rst_n) begin
             audio_count <= 8'd0;
@@ -80,28 +80,28 @@ module theremin (
         end
     end
 
-    // Ultrasonic distance measurement
+    // Ultrasonic ECHO measurement
     always_ff @(posedge clk or negedge rst_n) begin
         if (!rst_n) begin
-            echo_count <= 7'd0;
-            half_period <= 8'd110;
-            echo_meta <= 1'b0;
-            echo_sync <= 1'b0;
-            measuring <= 1'b0;
+            echo_count  <= 7'd0;
+            half_period <= 8'd50;
+            echo_meta   <= 1'b0;
+            echo_sync   <= 1'b0;
+            measuring   <= 1'b0;
         end else begin
             echo_meta <= echo_in;
             echo_sync <= echo_meta;
 
             if (!measuring && echo_sync) begin
-                measuring <= 1'b1;
+                measuring  <= 1'b1;
                 echo_count <= 7'd0;
             end else if (measuring && echo_sync &&
                          timer[3:0] == 4'hf) begin
                 if (!(&echo_count))
                     echo_count <= echo_count + 1'b1;
             end else if (measuring && !echo_sync) begin
-                measuring <= 1'b0;
-                half_period <= 8'd226 - pitch_drop;
+                measuring   <= 1'b0;
+                half_period <= 8'd50 - pitch_drop;
             end
         end
     end
