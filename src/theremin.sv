@@ -8,56 +8,53 @@ module theremin (
     output logic audio_out
 );
 
+    // Shared 100 ms timer
     logic [13:0] timer;
+    logic vibrato_state;
 
-    // Distance measurement
+    // Ultrasonic measurement
     logic [6:0] echo_count;
     logic measuring;
     logic echo_meta;
     logic echo_sync;
 
-    // Pitch conversion
-    logic [6:0] pitch_drop;
-    logic [7:0] half_period;
+    // Six-bit pitch datapath
+    logic [5:0] pitch_drop;
+    logic [5:0] half_period;
+    logic [5:0] active_period;
 
-    // Audio and vibrato
-    logic [7:0] audio_count;
-    logic [7:0] vibrato_offset;
-    logic [7:0] active_period;
-    logic vibrato_state;
+    // Six-bit audio generator
+    logic [5:0] audio_count;
 
-    // 100 ms trigger interval, 20 us trigger pulse
+    // 20 us trigger pulse every 100 ms
     assign trig_out = ~(|timer[13:1]);
 
-    // Shift-based pitch mapping:
+    // Distance-to-pitch conversion
     // half_period = 50 - echo_count/4 - echo_count/32
-    // Nominal frequency range: approximately 980–2941 Hz
     always_comb begin
-        pitch_drop = {2'b00, echo_count[6:2]}
-                   + {4'b0000, echo_count[6:5]};
-
+        pitch_drop =
+            {1'b0, echo_count[6:2]} +
+            {4'b0000, echo_count[6:5]};
     end
 
-    // Vibrato: +/- 3 timer counts, 5 Hz
+    // Vibrato: +/- 3 counts at 5 Hz
     always_comb begin
         if (!vibrato_enable)
-            vibrato_offset = 8'd0;
+            active_period = half_period;
         else if (vibrato_state)
-            vibrato_offset = 8'hFD;
+            active_period = half_period - 6'd3;
         else
-            vibrato_offset = 8'd3;
-
-        active_period = half_period + vibrato_offset;
+            active_period = half_period + 6'd3;
     end
 
-    // Square-wave audio generator
+    // Audio square-wave generator
     always_ff @(posedge clk or negedge rst_n) begin
         if (!rst_n) begin
-            audio_count <= 8'd0;
+            audio_count <= 6'd0;
             audio_out   <= 1'b0;
         end else begin
             if (audio_count >= active_period) begin
-                audio_count <= 8'd0;
+                audio_count <= 6'd0;
                 audio_out   <= ~audio_out;
             end else begin
                 audio_count <= audio_count + 1'b1;
@@ -65,7 +62,7 @@ module theremin (
         end
     end
 
-    // Shared trigger and vibrato timer
+    // Trigger timer and vibrato timing
     always_ff @(posedge clk or negedge rst_n) begin
         if (!rst_n) begin
             timer         <= 14'd0;
@@ -80,11 +77,11 @@ module theremin (
         end
     end
 
-    // Ultrasonic ECHO measurement
+    // Synchronize and measure ultrasonic ECHO
     always_ff @(posedge clk or negedge rst_n) begin
         if (!rst_n) begin
             echo_count  <= 7'd0;
-            half_period <= 8'd50;
+            half_period <= 6'd50;
             echo_meta   <= 1'b0;
             echo_sync   <= 1'b0;
             measuring   <= 1'b0;
@@ -101,7 +98,7 @@ module theremin (
                     echo_count <= echo_count + 1'b1;
             end else if (measuring && !echo_sync) begin
                 measuring   <= 1'b0;
-                half_period <= 8'd50 - pitch_drop;
+                half_period <= 6'd50 - pitch_drop;
             end
         end
     end
