@@ -9,9 +9,7 @@ module tt_um_theremin (
     logic trig;
     logic audio;
 
-    theremin #(
-        .CLK_HZ(10_000_000)
-    ) theremin_core (
+    theremin theremin_core (
         .clk       (clk),
         .rst_n     (rst_n),
         .echo_in   (ui_in[0]),
