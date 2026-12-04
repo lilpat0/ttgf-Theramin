@@ -10,7 +10,7 @@ module theremin (
 
     logic [13:0] timer;
 
-    // 24 pitch selections
+    // 20 selectable pitches
     logic [4:0] distance_count;
     logic [4:0] tone;
 
@@ -31,44 +31,39 @@ module theremin (
     // 100 ms trigger interval, 20 us pulse
     assign trig_out = ~(|timer[13:1]);
 
-    // ------------------------------------------------
-    // 24 selectable pitches
+    // ---------------------------------------------
+    // 20 selectable pitches
     // Approximately 220-877 Hz at 100 kHz
-    // ------------------------------------------------
+    // ---------------------------------------------
 
     always_comb begin
         case (tone)
             5'd0:  half_period = 8'd226;
-            5'd1:  half_period = 8'd213;
-            5'd2:  half_period = 8'd200;
-            5'd3:  half_period = 8'd188;
-            5'd4:  half_period = 8'd177;
-            5'd5:  half_period = 8'd167;
-            5'd6:  half_period = 8'd157;
-            5'd7:  half_period = 8'd148;
-            5'd8:  half_period = 8'd139;
-            5'd9:  half_period = 8'd131;
-            5'd10: half_period = 8'd123;
-            5'd11: half_period = 8'd116;
-            5'd12: half_period = 8'd109;
-            5'd13: half_period = 8'd103;
-            5'd14: half_period = 8'd97;
-            5'd15: half_period = 8'd91;
-            5'd16: half_period = 8'd85;
-            5'd17: half_period = 8'd80;
-            5'd18: half_period = 8'd76;
-            5'd19: half_period = 8'd71;
-            5'd20: half_period = 8'd67;
-            5'd21: half_period = 8'd63;
-            5'd22: half_period = 8'd59;
-            5'd23: half_period = 8'd56;
+            5'd1:  half_period = 8'd210;
+            5'd2:  half_period = 8'd195;
+            5'd3:  half_period = 8'd182;
+            5'd4:  half_period = 8'd169;
+            5'd5:  half_period = 8'd157;
+            5'd6:  half_period = 8'd146;
+            5'd7:  half_period = 8'd135;
+            5'd8:  half_period = 8'd126;
+            5'd9:  half_period = 8'd117;
+            5'd10: half_period = 8'd109;
+            5'd11: half_period = 8'd101;
+            5'd12: half_period = 8'd94;
+            5'd13: half_period = 8'd87;
+            5'd14: half_period = 8'd81;
+            5'd15: half_period = 8'd75;
+            5'd16: half_period = 8'd70;
+            5'd17: half_period = 8'd65;
+            5'd18: half_period = 8'd60;
             default: half_period = 8'd56;
         endcase
     end
 
-    // ------------------------------------------------
-    // Compact shared-adder vibrato
-    // ------------------------------------------------
+    // ---------------------------------------------
+    // Vibrato: shared-adder implementation
+    // ---------------------------------------------
 
     always_comb begin
         if (!vibrato_enable)
@@ -81,9 +76,9 @@ module theremin (
         active_period = half_period + vibrato_offset;
     end
 
-    // ------------------------------------------------
+    // ---------------------------------------------
     // Audio generator
-    // ------------------------------------------------
+    // ---------------------------------------------
 
     always_ff @(posedge clk or negedge rst_n) begin
         if (!rst_n) begin
@@ -101,11 +96,10 @@ module theremin (
         end
     end
 
-    // ------------------------------------------------
+    // ---------------------------------------------
     // Shared trigger and vibrato timer
-    // 100 ms per half-cycle
-    // 200 ms full vibrato cycle = 5 Hz
-    // ------------------------------------------------
+    // 100 ms per half-cycle = 5 Hz vibrato
+    // ---------------------------------------------
 
     always_ff @(posedge clk or negedge rst_n) begin
         if (!rst_n) begin
@@ -123,17 +117,16 @@ module theremin (
         end
     end
 
-    // ------------------------------------------------
+    // ---------------------------------------------
     // Distance measurement
-    // 24 selectable pitches
-    // Count every 64 clock cycles
-    // Approximately 11 cm per pitch interval
-    // ------------------------------------------------
+    // Count once every 64 clock cycles
+    // Saturate at 20 pitch selections
+    // ---------------------------------------------
 
     always_ff @(posedge clk or negedge rst_n) begin
         if (!rst_n) begin
             distance_count <= 5'd0;
-            tone           <= 5'd12;
+            tone           <= 5'd10;
 
             echo_meta <= 1'b0;
             echo_sync <= 1'b0;
@@ -161,8 +154,7 @@ module theremin (
             else if (measuring && echo_sync &&
                      (&timer[5:0])) begin
 
-                // Saturate at pitch 23
-                if (distance_count < 5'd23)
+                if (distance_count < 5'd19)
                     distance_count <= distance_count + 1'b1;
 
             end
