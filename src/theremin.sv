@@ -1,7 +1,5 @@
 
-module theremin #(
-    parameter integer CLK_HZ = 10_000_000
-) (
+module theremin (
     input  logic clk,
     input  logic rst_n,
 
@@ -10,31 +8,31 @@ module theremin #(
     output logic audio_out
 );
 
+    // Clock: 1 MHz
+    // Trigger interval: 100 ms
+    // Trigger pulse: 10 us
+
     // -----------------------------------------
-    // Ultrasonic trigger
+    // Ultrasonic trigger generator
     // -----------------------------------------
 
-    localparam integer TRIG_PERIOD = CLK_HZ / 16;
-    localparam integer TRIG_WIDTH  = CLK_HZ / 100_000;
-
-    logic [31:0] trig_count;
+    logic [16:0] trigger_count;
 
     always_ff @(posedge clk or negedge rst_n) begin
         if (!rst_n) begin
-            trig_count <= 0;
-            trig_out   <= 0;
+            trigger_count <= 0;
         end else begin
-            if (trig_count >= TRIG_PERIOD - 1)
-                trig_count <= 0;
+            if (trigger_count == 17'd99999)
+                trigger_count <= 0;
             else
-                trig_count <= trig_count + 1;
-
-            trig_out <= (trig_count < TRIG_WIDTH);
+                trigger_count <= trigger_count + 1'b1;
         end
     end
 
+    assign trig_out = (trigger_count < 17'd10);
+
     // -----------------------------------------
-    // Synchronize echo input
+    // Synchronize ECHO input
     // -----------------------------------------
 
     logic echo_meta;
@@ -54,71 +52,110 @@ module theremin #(
     end
 
     // -----------------------------------------
-    // Echo pulse measurement
+    // Echo measurement state
     // -----------------------------------------
 
-    logic echo_active;
-    logic [31:0] echo_count;
-    logic [31:0] tone_half_period;
+    localparam WAIT_RISE = 1'b0;
+    localparam MEASURE   = 1'b1;
+
+    logic echo_state;
+    logic [15:0] echo_count;
+    logic echo_received;
+
+    logic [10:0] tone_half_period;
 
     always_ff @(posedge clk or negedge rst_n) begin
         if (!rst_n) begin
-            echo_active      <= 0;
-            echo_count       <= 0;
+            echo_state      <= WAIT_RISE;
+            echo_count      <= 0;
+            echo_received   <= 0;
             tone_half_period <= 0;
         end else begin
 
-            // Rising edge
-            if (!echo_active && echo_sync && !echo_prev) begin
-                echo_active <= 1;
-                echo_count  <= 0;
+            // New measurement cycle
+            if (trigger_count == 0)
+                echo_received <= 0;
+
+            // No echo received within 40 ms
+            if (trigger_count == 17'd40000 &&
+                !echo_received) begin
+                tone_half_period <= 0;
+                echo_state <= WAIT_RISE;
             end
 
-            // Counting pulse width
-            else if (echo_active && echo_sync) begin
-                if (echo_count < 380_000)
-                    echo_count <= echo_count + 1;
-                else begin
-                    echo_active      <= 0;
-                    tone_half_period <= 0;
+            case (echo_state)
+
+                WAIT_RISE: begin
+                    if (echo_sync && !echo_prev) begin
+                        echo_state    <= MEASURE;
+                        echo_count    <= 0;
+                        echo_received <= 1;
+                    end
                 end
-            end
 
-            // Falling edge
-            else if (echo_active && !echo_sync && echo_prev) begin
-                echo_active      <= 0;
-                tone_half_period <= select_pitch(echo_count);
-            end
+                MEASURE: begin
+                    if (echo_sync) begin
+                        if (echo_count < 16'd38000)
+                            echo_count <= echo_count + 1'b1;
+                        else begin
+                            echo_state <= WAIT_RISE;
+                            tone_half_period <= 0;
+                        end
+                    end else if (echo_prev) begin
+                        echo_state <= WAIT_RISE;
+                        tone_half_period <= select_pitch(echo_count);
+                    end
+                end
+
+                default: begin
+                    echo_state <= WAIT_RISE;
+                end
+
+            endcase
         end
     end
 
     // -----------------------------------------
-    // Distance-to-pitch lookup
+    // Eight-note pitch selection
     // -----------------------------------------
 
-    function automatic [31:0] select_pitch(
-        input logic [31:0] distance_count
+    function automatic [10:0] select_pitch(
+        input logic [15:0] distance_count
     );
+
         begin
-            if      (distance_count <  2900) select_pitch = 9560;
-            else if (distance_count <  5800) select_pitch = 10121;
-            else if (distance_count <  8700) select_pitch = 11364;
-            else if (distance_count < 11600) select_pitch = 12755;
-            else if (distance_count < 14500) select_pitch = 14327;
-            else if (distance_count < 17400) select_pitch = 15152;
-            else if (distance_count < 20300) select_pitch = 17026;
-            else if (distance_count < 23200) select_pitch = 19120;
-            else if (distance_count < 26100) select_pitch = 22727;
-            else if (distance_count < 29000) select_pitch = 25510;
-            else                            select_pitch = 0;
+            if      (distance_count < 16'd580)
+                select_pitch = 11'd956;  // C5
+
+            else if (distance_count < 16'd1160)
+                select_pitch = 11'd1012; // B4
+
+            else if (distance_count < 16'd1740)
+                select_pitch = 11'd1136; // A4
+
+            else if (distance_count < 16'd2320)
+                select_pitch = 11'd1276; // G4
+
+            else if (distance_count < 16'd2900)
+                select_pitch = 11'd1433; // F4
+
+            else if (distance_count < 16'd3480)
+                select_pitch = 11'd1517; // E4
+
+            else if (distance_count < 16'd4060)
+                select_pitch = 11'd1701; // D4
+
+            else
+                select_pitch = 11'd1908; // C4
         end
+
     endfunction
 
     // -----------------------------------------
-    // Square-wave audio generator
+    // Digital audio oscillator
     // -----------------------------------------
 
-    logic [31:0] audio_count;
+    logic [10:0] audio_count;
 
     always_ff @(posedge clk or negedge rst_n) begin
         if (!rst_n) begin
@@ -127,11 +164,11 @@ module theremin #(
         end else if (tone_half_period == 0) begin
             audio_count <= 0;
             audio_out   <= 0;
-        end else if (audio_count >= tone_half_period - 1) begin
+        end else if (audio_count >= tone_half_period - 1'b1) begin
             audio_count <= 0;
             audio_out   <= ~audio_out;
         end else begin
-            audio_count <= audio_count + 1;
+            audio_count <= audio_count + 1'b1;
         end
     end
 
