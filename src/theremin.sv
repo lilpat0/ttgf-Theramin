@@ -8,35 +8,61 @@ module theremin (
 
     logic [13:0] timer;
     logic [6:0] echo_count;
-    logic [2:0] tone;
+    logic [3:0] tone;
+
+    logic [7:0] audio_count;
+    logic [7:0] half_period;
 
     logic echo_meta, echo_sync, echo_prev;
     logic measuring;
-    logic sound;
 
-    // 100 ms trigger interval, 20 us trigger pulse
+    // 100 ms trigger interval, 20 us pulse
     assign trig_out = (timer < 14'd2);
 
-    // Six selectable PWM frequencies
+    // Sixteen selectable frequencies
     always_comb begin
         case (tone)
-            3'd0: sound = timer[3];
-            3'd1: sound = timer[4];
-            3'd2: sound = timer[5];
-            3'd3: sound = timer[6];
-            3'd4: sound = timer[7];
-            default: sound = timer[8];
+            4'd0:  half_period = 8'd226;
+            4'd1:  half_period = 8'd206;
+            4'd2:  half_period = 8'd188;
+            4'd3:  half_period = 8'd172;
+            4'd4:  half_period = 8'd157;
+            4'd5:  half_period = 8'd143;
+            4'd6:  half_period = 8'd130;
+            4'd7:  half_period = 8'd119;
+            4'd8:  half_period = 8'd108;
+            4'd9:  half_period = 8'd99;
+            4'd10: half_period = 8'd90;
+            4'd11: half_period = 8'd82;
+            4'd12: half_period = 8'd75;
+            4'd13: half_period = 8'd68;
+            4'd14: half_period = 8'd62;
+            default: half_period = 8'd56;
         endcase
     end
 
-    // Audio plays during the second half of each cycle
-    assign audio_out = (timer >= 14'd5000) && sound;
+    // Audio frequency generator
+    always_ff @(posedge clk or negedge rst_n) begin
+        if (!rst_n) begin
+            audio_count <= '0;
+            audio_out   <= 1'b0;
+        end else begin
+            if (audio_count >= half_period) begin
+                audio_count <= '0;
+                audio_out <= ~audio_out;
+            end else begin
+                audio_count <= audio_count + 1'b1;
+            end
+        end
+    end
 
+    // Distance measurement and pitch selection
     always_ff @(posedge clk or negedge rst_n) begin
         if (!rst_n) begin
             timer      <= '0;
             echo_count <= '0;
-            tone       <= 3'd2;
+            tone       <= 4'd8;
+
             echo_meta  <= 1'b0;
             echo_sync  <= 1'b0;
             echo_prev  <= 1'b0;
@@ -49,7 +75,7 @@ module theremin (
             else
                 timer <= timer + 1'b1;
 
-            // ECHO synchronizer
+            // Synchronize ECHO
             echo_meta <= echo_in;
             echo_sync <= echo_meta;
             echo_prev <= echo_sync;
@@ -60,32 +86,20 @@ module theremin (
                 echo_count <= '0;
             end
 
-            // Count ECHO every 16 clock cycles
+            // Count every 16 clock cycles
             else if (measuring && echo_sync &&
                      timer[3:0] == 4'hf) begin
                 if (echo_count != 7'd127)
                     echo_count <= echo_count + 1'b1;
             end
 
-            // Select pitch on ECHO falling edge
+            // Select one of sixteen pitches
             else if (measuring && !echo_sync && echo_prev) begin
                 measuring <= 1'b0;
-
-                if (echo_count < 7'd4)
-                    tone <= 3'd0;
-                else if (echo_count < 7'd8)
-                    tone <= 3'd1;
-                else if (echo_count < 7'd12)
-                    tone <= 3'd2;
-                else if (echo_count < 7'd16)
-                    tone <= 3'd3;
-                else if (echo_count < 7'd24)
-                    tone <= 3'd4;
-                else
-                    tone <= 3'd5;
+                tone <= echo_count[6:3];
             end
 
-            // End measurement at timer rollover
+            // Measurement timeout
             if (timer == 14'd9999)
                 measuring <= 1'b0;
 
