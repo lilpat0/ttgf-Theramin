@@ -1,4 +1,3 @@
-
 module theremin (
     input  logic clk,
     input  logic rst_n,
@@ -8,21 +7,36 @@ module theremin (
     output logic audio_out
 );
 
+    // Shared 100 ms timer
     logic [13:0] timer;
     logic vibrato_state;
 
+    // Ultrasonic measurement
     logic [6:0] echo_count;
     logic measuring;
     logic echo_meta;
     logic echo_sync;
 
+    // Six-bit pitch datapath
+    logic [5:0] pitch_drop;
     logic [5:0] half_period;
     logic [5:0] active_period;
+
+    // Six-bit audio generator
     logic [5:0] audio_count;
 
     // 20 us trigger pulse every 100 ms
     assign trig_out = ~(|timer[13:1]);
 
+    // Distance-to-pitch conversion
+    // half_period = 50 - echo_count/4 - echo_count/32
+    always_comb begin
+        pitch_drop =
+            {1'b0, echo_count[6:2]} +
+            {4'b0000, echo_count[6:5]};
+    end
+
+    // Vibrato: +/- 3 counts at 5 Hz
     // Vibrato: alternate +/- 3 counts
     always_comb begin
         if (!vibrato_enable)
@@ -42,10 +56,17 @@ module theremin (
             audio_count <= 6'd0;
             audio_out   <= ~audio_out;
         end else begin
+            if (audio_count >= active_period) begin
+                audio_count <= 6'd0;
+                audio_out   <= ~audio_out;
+            end else begin
+                audio_count <= audio_count + 1'b1;
+            end
             audio_count <= audio_count + 1'b1;
         end
     end
 
+    // Trigger timer and vibrato timing
     // 100 ms timer; vibrato changes direction every 100 ms
     always_ff @(posedge clk or negedge rst_n) begin
         if (!rst_n) begin
@@ -55,13 +76,22 @@ module theremin (
             timer         <= 14'd0;
             vibrato_state <= ~vibrato_state;
         end else begin
+            if (timer == 14'd9999) begin
+                timer         <= 14'd0;
+                vibrato_state <= ~vibrato_state;
+            end else begin
+                timer <= timer + 1'b1;
+            end
             timer <= timer + 1'b1;
         end
     end
 
+    // Synchronize and measure ultrasonic ECHO
     // Synchronize ECHO and measure its pulse width
     always_ff @(posedge clk or negedge rst_n) begin
         if (!rst_n) begin
+            echo_count  <= 7'd0;
+            half_period <= 6'd50;
             echo_meta   <= 1'b0;
             echo_sync   <= 1'b0;
             echo_count  <= 7'd0;
@@ -80,6 +110,7 @@ module theremin (
                     echo_count <= echo_count + 1'b1;
             end else if (measuring && !echo_sync) begin
                 measuring   <= 1'b0;
+                half_period <= 6'd50 - pitch_drop;
                 half_period <= 6'd53 - {1'b0, echo_count[6:2]};
             end
         end
