@@ -1,7 +1,6 @@
 ## How it works
 
 As a guitar nerd, I knew I needed a niche device to play music, so I built a simple theremin.
-<img width="150" height="125" alt="image" src="https://github.com/user-attachments/assets/36737729-adf1-4d7f-8f4a-e9f0cab38efe" />
 
 
 
