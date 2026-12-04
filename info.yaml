@@ -6,7 +6,7 @@ project:
   discord:      "LazyTreeBranch"
   description:  "A digital theremin that converts hand distance into musical pitch using a digital distance sensor and digital audio output."
   language:     "SystemVerilog"
-  clock_hz:     10000000
+  clock_hz:     1000000
 
   tiles: "micro"
   top_module:  "tt_um_theremin"
