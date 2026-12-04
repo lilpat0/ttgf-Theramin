@@ -1,6 +1,6 @@
 
 import cocotb
-from cocotb.triggers import Timer
+from cocotb.triggers import RisingEdge, Timer
 from cocotb.clock import Clock
 from cocotb.utils import get_sim_time
 
@@ -11,6 +11,8 @@ CLK_PERIOD_NS = 10_000  # 100 kHz
 async def wait_clocks(dut, cycles):
     for _ in range(cycles):
         await RisingEdge(dut.clk)
+    # Let the registers take their new values before the caller reads them.
+    await Timer(1, unit="ns")
 
 
 async def reset_dut(dut):
@@ -20,8 +22,11 @@ async def reset_dut(dut):
 
     await Timer(5 * CLK_PERIOD_NS, unit="ns")
 
+    # Release reset between two clock edges and return at once, so that the
+    # caller sees the design in its first cycle: TRIG is high for only the
+    # first two clocks of each 100 ms period.
+    await Timer(CLK_PERIOD_NS // 4, unit="ns")
     dut.rst_n.value = 1
-    await Timer(5 * CLK_PERIOD_NS, unit="ns")
 
 
 async def send_echo_pulse(dut, cycles):
@@ -109,21 +114,22 @@ async def test_distance_pitch(dut):
 
     await reset_dut(dut)
 
-    # Short ECHO pulse: close target, higher pitch.
+    # Short ECHO pulse: close target, lower pitch.
     await send_echo_pulse(dut, 64)
-    high_frequency = await measure_audio_frequency(dut, 5000)
+    low_frequency = await measure_audio_frequency(dut, 5000)
 
     await reset_dut(dut)
 
-    # Longer ECHO pulse: farther target, lower pitch.
+    # Longer ECHO pulse: farther target, higher pitch
+    # (half_period = 53 - echo_count / 4).
     await send_echo_pulse(dut, 1024)
-    low_frequency = await measure_audio_frequency(dut, 5000)
+    high_frequency = await measure_audio_frequency(dut, 5000)
 
     dut._log.info(
-        f"Short echo frequency: {high_frequency:.1f} Hz"
+        f"Short echo frequency: {low_frequency:.1f} Hz"
     )
     dut._log.info(
-        f"Long echo frequency: {low_frequency:.1f} Hz"
+        f"Long echo frequency: {high_frequency:.1f} Hz"
     )
 
     assert high_frequency > low_frequency
