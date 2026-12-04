@@ -4,6 +4,9 @@ As a guitar nerd, I knew I needed a niche device to play music, so I built a sim
 <img width="150" height="125" alt="image" src="https://github.com/user-attachments/assets/36737729-adf1-4d7f-8f4a-e9f0cab38efe" />
 
 
+
+
+
 This project implements a digital theremin using an ultrasonic distance sensor and a piezoelectric buzzer. The ultrasonic sensor measures the distance to a user's hand by sending a trigger pulse and receiving an ECHO pulse whose duration corresponds to the measured distance.
 
 The design operates with a 100 kHz clock. It generates a 20 µs trigger pulse every 100 ms and synchronizes the incoming ECHO signal before measuring its duration.
